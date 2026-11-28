@@ -135,6 +135,7 @@ const uint32_t PULSE_INTERVAL_MS = 1800;  // Pause zwischen zwei Pulsen
 uint32_t lastPulseMs  = 0;
 bool     pulseActive  = false;
 uint32_t pulseStartMs = 0;
+uint32_t lastBeepEndMs = 0;   // letzter Zeitpunkt mit aktivem Annäherungs-Ping
 
 // ── UDP empfangen ──
 // Wartende Datagramme abholen und das letzte gültige Paket anzeigen.
@@ -289,9 +290,8 @@ void ringBoundingBox(float r, int16_t &bx1, int16_t &by1, int16_t &bx2, int16_t 
   bx1 -= 2; by1 -= 2; bx2 += 2; by2 += 2;
 }
 
-// Sweep-Dauer bewusst etwas kürzer als PULSE_INTERVAL_MS (Puls löst den
-// Ring aus, siehe triggerPing() in updateBackgroundPulse) — Ring läuft
-// exakt im Takt des Sounds, kein eigener Pause-Timer mehr nötig.
+// Sweep-Dauer bewusst etwas kürzer als PULSE_INTERVAL_MS. Der Ring wird in
+// updateBackgroundPulse() im festen Takt gestartet, synchron zum Puls.
 const float    PING_SPEED_PX_MS = 440.0f / (PULSE_INTERVAL_MS - 200.0f);
 const uint32_t PING_FRAME_MS    = 40;                // ~25 FPS für die Animation
 
@@ -623,34 +623,28 @@ void updateTrackerSound() {
   }
 }
 
-// Konstanter Hintergrund-Puls, unabhängig von Zielerkennung — läuft immer,
-// solange nicht gemutet. Der Annäherungs-Ping hat Vorrang: ist gerade ein
-// Ping aktiv, wird der Puls für diesen Zyklus übersprungen statt beide
-// gleichzeitig auf denselben Piezo zu legen.
+// Fester Takt für den Sweep-Ring: startet alle PULSE_INTERVAL_MS, auch wenn
+// gemutet ist oder ein Ziel verfolgt wird. Der Hintergrund-Puls klingt nur
+// mit, wenn nicht gemutet ist und seit PULSE_INTERVAL_MS kein Annäherungs-
+// Ping lief (Ping hat Vorrang, wie bisher).
 void updateBackgroundPulse() {
   uint32_t now = millis();
 
-  if (buzzerMuted) {
-    if (pulseActive) { noTone(BUZZER_PIN); pulseActive = false; }
-    return;
-  }
-
-  if (pulseActive && (now - pulseStartMs >= PULSE_DUR_MS)) {
+  if (pulseActive && (buzzerMuted || now - pulseStartMs >= PULSE_DUR_MS)) {
+    if (buzzerMuted) noTone(BUZZER_PIN);
     pulseActive = false;
   }
 
-  if (beepActive) {
-    lastPulseMs = now;  // Intervall verschieben, damit er nicht direkt danach nachfeuert
-    return;
-  }
+  if (beepActive) lastBeepEndMs = now;
 
-  if (!pulseActive && (now - lastPulseMs >= PULSE_INTERVAL_MS)) {
-    tone(BUZZER_PIN, PULSE_FREQ, PULSE_DUR_MS);
-    pulseActive  = true;
-    pulseStartMs = now;
-    lastPulseMs  = now;
-    triggerPing();
-  }
+  if (now - lastPulseMs < PULSE_INTERVAL_MS) return;
+  lastPulseMs = now;
+  triggerPing();
+
+  if (buzzerMuted || now - lastBeepEndMs < PULSE_INTERVAL_MS) return;
+  tone(BUZZER_PIN, PULSE_FREQ, PULSE_DUR_MS);
+  pulseActive  = true;
+  pulseStartMs = now;
 }
 
 // ── Mute-Button zeichnen ──
