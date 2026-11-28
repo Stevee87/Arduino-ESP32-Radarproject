@@ -140,10 +140,12 @@ the LiPo and the magnets, or the Wi-Fi link will only work over a few metres.
 Must be a **passive** piezo buzzer, not active — an active buzzer has its own
 oscillator and only turns on/off, ignoring the frequency argument the code sends it.
 
-Behavior: silent when no target is detected. Once a target appears, it emits short
-(70ms) pings whose repeat rate and pitch both scale with the distance to the closest
-detected target — pings speed up and rise in pitch as someone gets closer (900ms /
-700Hz at ~8m down to 120ms / 1800Hz at ≤30cm). A mute toggle button is drawn directly
+Behavior: with no target detected, a short 300Hz pulse (40ms) plays every 1.8s to
+show the radar is running. Once a target appears, the pulse stops and the buzzer emits
+short (80ms) pings, each a three-step rising sweep that ends at the ping's pitch. Repeat
+rate and pitch both scale with the distance to the closest detected target — pings speed
+up and rise in pitch as someone gets closer (900ms / 700Hz at ~8m down to 120ms / 1400Hz
+at ≤30cm). A mute toggle button is drawn directly
 on the touchscreen; tapping it silences the buzzer without affecting the radar
 visualization.
 
