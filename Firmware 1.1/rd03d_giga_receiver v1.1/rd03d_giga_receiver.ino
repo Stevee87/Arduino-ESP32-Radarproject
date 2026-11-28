@@ -560,7 +560,8 @@ void refreshBackground() {
   drawMuteButton();
   for (int i = 0; i < MAX_TARGETS; i++) {
     dots[i].active = false;
-    if (targets[i].valid) drawDot(i);
+    // Vom Ghost-Filter ausgeblendete Ziele (staleNow) nicht wieder einblenden
+    if (targets[i].valid && !staleNow[i]) drawDot(i);
   }
   drawTargetBox();
   drawRangeHud();
