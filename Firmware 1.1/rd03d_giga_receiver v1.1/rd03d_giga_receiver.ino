@@ -193,7 +193,52 @@ void targetToPixel(float x, float y, int16_t &px, int16_t &py) {
   py = RADAR_CY + (int16_t)(r * sinf(rad));
 }
 
+// ── Beschriftungen (von drawBackground() und redrawBg() gemeinsam genutzt) ──
+// Distanz-Label ri (1m..8m) rechts außerhalb der Sektorkante.
+void rangeLabel(int ri, char *buf, int16_t &lx, int16_t &ly) {
+  float c = SECTOR_CENTERS[0];
+  float r = distToR((ri + 1) * 1000.0f);
+  sprintf(buf, "%dm", ri + 1);
+  float rR = (c + SECTOR_HALF + 6.0f - 90.0f) * PI / 180.0f;  // etwas außerhalb der Randlinie
+  lx = RADAR_CX + (int16_t)((r + 4) * cosf(rR)) + 4;
+  ly = RADAR_CY + (int16_t)((r + 4) * sinf(rR)) - 4;
+}
+void drawRangeLabel(int ri) {
+  char buf[8]; int16_t lx, ly;
+  rangeLabel(ri, buf, lx, ly);
+  if (lx < 0 || lx >= SCREEN_W || ly < 0 || ly >= SCREEN_H) return;
+  display.setTextColor(ri == 0 || ri == 7 ? C_GREEN : 0x0380); display.setTextSize(1);
+  display.setCursor(lx, ly); display.print(buf);
+}
+
+// Winkel-Label i (-60..60 Grad) außerhalb des äußeren Bogens.
+const int SPOKE_DEGS[5] = {-60, -30, 0, 30, 60};
+void angleLabel(int i, char *buf, int16_t &lx, int16_t &ly) {
+  float c = SECTOR_CENTERS[0];
+  float rad = (c + SPOKE_DEGS[i] - 90.0f) * PI / 180.0f;
+  sprintf(buf, "%d", (int)(c + SPOKE_DEGS[i]));
+  float lr = RADAR_R + 14.0f;
+  lx = RADAR_CX + (int16_t)(lr * cosf(rad)) - 6;
+  ly = RADAR_CY + (int16_t)(lr * sinf(rad)) - 4;
+}
+void drawAngleLabel(int i) {
+  char buf[5]; int16_t lx, ly;
+  angleLabel(i, buf, lx, ly);
+  if (lx < 0 || lx >= SCREEN_W || ly < 0) return;
+  display.setTextColor(SPOKE_DEGS[i] == 0 ? C_GREEN : 0x0380); display.setTextSize(1);
+  display.setCursor(lx, ly); display.print(buf);
+}
+
+// Liegt ein Label (Textgröße 1: 6x8 px pro Zeichen) in der Region?
+bool labelInRegion(const char *buf, int16_t lx, int16_t ly, int16_t rx1, int16_t ry1, int16_t rx2, int16_t ry2) {
+  int16_t lx2 = lx + (int16_t)strlen(buf) * 6 - 1, ly2 = ly + 7;
+  return lx <= rx2 && lx2 >= rx1 && ly <= ry2 && ly2 >= ry1;
+}
+
 // ── Hintergrund-Region neu zeichnen ──
+// Muss dieselben Farben und Elemente wie drawBackground() erzeugen, sonst
+// bleiben nach dem Löschen eines Dots falsch gefärbte Speichen, fehlende
+// Kantenlinien und Labels zurück.
 void redrawBg(int16_t rx1, int16_t ry1, int16_t rw, int16_t rh) {
   int16_t rx2 = rx1+rw-1, ry2 = ry1+rh-1;
   if (rx1<0) rx1=0; if (ry1<0) ry1=0;
@@ -213,13 +258,28 @@ void redrawBg(int16_t rx1, int16_t ry1, int16_t rw, int16_t rh) {
         if (px>=rx1&&px<=rx2&&py>=ry1&&py<=ry2) display.drawPixel(px,py,rc[ri]);
       }
     }
-    int degs[]={-60,-30,0,30,60};
     for (int i=0; i<5; i++) {
-      float rad=(c+degs[i]-90.0f)*PI/180.0f;
-      for (float r=0; r<=RADAR_R; r+=1.5f) {
+      float rad=(c+SPOKE_DEGS[i]-90.0f)*PI/180.0f;
+      bool edge = (SPOKE_DEGS[i]==-60 || SPOKE_DEGS[i]==60);  // Sektorkante: 3 px breit, grün
+      for (float r=0; r<=RADAR_R; r+=1.0f) {
         int16_t px=RADAR_CX+(int16_t)(r*cosf(rad)), py=RADAR_CY+(int16_t)(r*sinf(rad));
-        if (px>=rx1&&px<=rx2&&py>=ry1&&py<=ry2) display.drawPixel(px,py,degs[i]==0?C_GDIM:0x0200);
+        if (py<ry1||py>ry2) continue;
+        if (edge) {
+          if (px-1>=rx1&&px-1<=rx2) display.drawPixel(px-1,py,C_GREEN);
+          if (px+1>=rx1&&px+1<=rx2) display.drawPixel(px+1,py,C_GREEN);
+        }
+        if (px>=rx1&&px<=rx2) display.drawPixel(px,py,SPOKE_DEGS[i]==0?C_GDIM:0x0260);
       }
+    }
+    for (int ri=0; ri<8; ri++) {
+      char buf[8]; int16_t lx, ly;
+      rangeLabel(ri, buf, lx, ly);
+      if (labelInRegion(buf, lx, ly, rx1, ry1, rx2, ry2)) drawRangeLabel(ri);
+    }
+    for (int i=0; i<5; i++) {
+      char buf[5]; int16_t lx, ly;
+      angleLabel(i, buf, lx, ly);
+      if (labelInRegion(buf, lx, ly, rx1, ry1, rx2, ry2)) drawAngleLabel(i);
     }
   }
   if (RADAR_CX>=rx1&&RADAR_CX<=rx2&&RADAR_CY>=ry1&&RADAR_CY<=ry2) {
@@ -384,13 +444,7 @@ void drawBackground() {
       // Distanz-Label nur an der äußeren rechten Kante von Sektor 0 setzen,
       // sonst würden sich die Labels beider Sektoren an der gemeinsamen
       // Nahtstelle (60°) überlappen.
-      if (s==0) {
-        display.setTextColor(ri==0||ri==7?C_GREEN:0x0380); display.setTextSize(1);
-        char buf[8]; sprintf(buf,"%.0fm",rd[ri]/1000.0f);
-        float rR=(c+SECTOR_HALF+6.0f-90.0f)*PI/180.0f;  // etwas außerhalb der Randlinie, nicht mehr drauf
-        int16_t lx=RADAR_CX+(int16_t)((r+4)*cosf(rR))+4, ly=RADAR_CY+(int16_t)((r+4)*sinf(rR))-4;
-        if (lx>=0&&lx<SCREEN_W&&ly>=0&&ly<SCREEN_H) { display.setCursor(lx,ly); display.print(buf); }
-      }
+      if (s==0) drawRangeLabel(ri);
     }
 
     float radL=(c-SECTOR_HALF-90.0f)*PI/180.0f, radR=(c+SECTOR_HALF-90.0f)*PI/180.0f;
@@ -399,14 +453,10 @@ void drawBackground() {
       display.drawLine(RADAR_CX+off,RADAR_CY,RADAR_CX+off+(int16_t)(RADAR_R*cosf(radR)),RADAR_CY+(int16_t)(RADAR_R*sinf(radR)),C_GREEN);
     }
 
-    int degs[]={-60,-30,0,30,60};
     for (int i=0; i<5; i++) {
-      float rad=(c+degs[i]-90.0f)*PI/180.0f;
-      display.drawLine(RADAR_CX,RADAR_CY,RADAR_CX+(int16_t)(RADAR_R*cosf(rad)),RADAR_CY+(int16_t)(RADAR_R*sinf(rad)),degs[i]==0?C_GDIM:0x0260);
-      char buf[5]; sprintf(buf,"%d",(int)(c+degs[i]));
-      float lr=RADAR_R+14.0f;
-      int16_t lx=RADAR_CX+(int16_t)(lr*cosf(rad))-6, ly=RADAR_CY+(int16_t)(lr*sinf(rad))-4;
-      if (lx>=0&&lx<SCREEN_W&&ly>=0) { display.setTextColor(degs[i]==0?C_GREEN:0x0380); display.setTextSize(1); display.setCursor(lx,ly); display.print(buf); }
+      float rad=(c+SPOKE_DEGS[i]-90.0f)*PI/180.0f;
+      display.drawLine(RADAR_CX,RADAR_CY,RADAR_CX+(int16_t)(RADAR_R*cosf(rad)),RADAR_CY+(int16_t)(RADAR_R*sinf(rad)),SPOKE_DEGS[i]==0?C_GDIM:0x0260);
+      drawAngleLabel(i);
     }
   }
   display.fillCircle(RADAR_CX,RADAR_CY,5,C_GREEN);
