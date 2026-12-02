@@ -271,6 +271,36 @@ uint16_t bgColorAtRadius(float r) {
   return C_BG;
 }
 
+// Beim Löschen des Rings schreibt drawPingRing() an jeden Ringpunkt die
+// Hintergrundfarbe zurück. Wo der Ring eine Speiche kreuzt, entsteht dadurch
+// ein Loch in der Speiche. Diese Funktion zeichnet die Speichen im Bereich
+// r ± 2 px in denselben Farben wie drawBackground() neu (Sektorkanten 3 px grün).
+void restoreSpokesAt(float r) {
+  const int degs[5] = {-60, -30, 0, 30, 60};
+  for (int s = 0; s < NUM_SECTORS; s++) {
+    float c = SECTOR_CENTERS[s];
+    for (int i = 0; i < 5; i++) {
+      float rad = (c + degs[i] - 90.0f) * PI / 180.0f;
+      bool edge = (degs[i] == -60 || degs[i] == 60);
+      uint16_t col = degs[i] == 0 ? C_GDIM : 0x0260;
+      for (float rr = r - 2.0f; rr <= r + 2.0f; rr += 0.5f) {
+        if (rr < 0 || rr > RADAR_R) continue;
+        int16_t px = RADAR_CX + (int16_t)(rr * cosf(rad));
+        int16_t py = RADAR_CY + (int16_t)(rr * sinf(rad));
+        if (py < 0 || py >= SCREEN_H) continue;
+        // Range-HUD aussparen, wie in drawPingRing()
+        if (px + 1 >= RANGE_HUD_X && px - 1 <= RANGE_HUD_X + RANGE_HUD_W &&
+            py >= RANGE_HUD_Y && py <= RANGE_HUD_Y + RANGE_HUD_H) continue;
+        if (edge) {
+          if (px - 1 >= 0) display.drawPixel(px - 1, py, C_GREEN);
+          if (px + 1 < SCREEN_W) display.drawPixel(px + 1, py, C_GREEN);
+        }
+        if (px >= 0 && px < SCREEN_W) display.drawPixel(px, py, col);
+      }
+    }
+  }
+}
+
 // Bounding-Box eines Rings bei Radius r über alle Sektoren hinweg — NUR
 // zur groben Prüfung, ob ein Dot vom Ring gekreuzt wird, NICHT für einen
 // vollflächigen Redraw (der wäre bei einem 120°-Bogen riesig und würde
@@ -318,6 +348,7 @@ void updatePing() {
   // Aufruf zehntausende Iterationen und malt dabei über Info-Box/Button).
   if (pingPrevRadius >= 0) {
     drawPingRing(pingPrevRadius, bgColorAtRadius(pingPrevRadius));
+    restoreSpokesAt(pingPrevRadius);
     int16_t bx1, by1, bx2, by2;
     ringBoundingBox(pingPrevRadius, bx1, by1, bx2, by2);
     redrawDotsInRegion(bx1, by1, bx2 - bx1 + 1, by2 - by1 + 1);
