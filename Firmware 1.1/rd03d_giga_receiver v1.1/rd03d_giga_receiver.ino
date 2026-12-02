@@ -236,7 +236,7 @@ void redrawDotsInRegion(int16_t rx1, int16_t ry1, int16_t rw, int16_t rh) {
     if (!dots[i].active) continue;
     if (dots[i].bx <= rx2 && dots[i].bx + dots[i].bw - 1 >= rx1 &&
         dots[i].by <= ry2 && dots[i].by + dots[i].bh - 1 >= ry1) {
-      drawDot(i);
+      paintDot(i);   // an der gespeicherten Position, damit keine alten Pixel stehen bleiben
     }
   }
 }
@@ -422,22 +422,31 @@ void drawBackground() {
 // 3 Targets vom einzigen Sensor
 static const uint16_t DOT_COLS[MAX_TARGETS] = {C_RED, C_AMBER, C_CYAN};
 
+// redrawBg() übermalt die ganze 44x44-Box. Überlappt sie einen anderen Dot,
+// wird dieser danach neu gezeichnet, sonst fehlen ihm Pixel, bis er sich
+// das nächste Mal bewegt.
 void eraseDot(int i) {
   if (!dots[i].active) return;
-  redrawBg(dots[i].bx, dots[i].by, dots[i].bw, dots[i].bh);
   dots[i].active = false;
+  redrawBg(dots[i].bx, dots[i].by, dots[i].bw, dots[i].bh);
+  redrawDotsInRegion(dots[i].bx, dots[i].by, dots[i].bw, dots[i].bh);
+}
+
+// Dot an der in dots[i] gespeicherten Position zeichnen
+void paintDot(int i) {
+  uint16_t col = DOT_COLS[i];
+  display.drawCircle(dots[i].cx,dots[i].cy,18,col);
+  display.drawCircle(dots[i].cx,dots[i].cy,11,col);
+  display.fillCircle(dots[i].cx,dots[i].cy, 5,col);
 }
 
 void drawDot(int i) {
   int16_t tx, ty;
   targetToPixel(targets[i].x, targets[i].y, tx, ty);
-  uint16_t col = DOT_COLS[i];
   int16_t bx=tx-22, by=ty-22, bw=44, bh=44;
-  display.drawCircle(tx,ty,18,col);
-  display.drawCircle(tx,ty,11,col);
-  display.fillCircle(tx,ty, 5,col);
   dots[i]      = {tx,ty,bx,by,bw,bh,true};
   lastDrawn[i] = targets[i];
+  paintDot(i);
 }
 
 bool staleNow[MAX_TARGETS];
